@@ -1,0 +1,12 @@
+src/
+tsconfig.json
+.gitignore
+.opencode/
+*.db
+*.db-shm
+*.db-wal
+.env*
+coverage/
+.nyc_output/
+*.tsbuildinfo
+AGENTS.md

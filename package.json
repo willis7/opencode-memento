@@ -1,0 +1,67 @@
+{
+  "name": "opencode-memento",
+  "version": "0.1.0",
+  "description": "Persistent memory plugin for OpenCode using AgentDB's ReasoningBank for reflexion-based learning",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./plugin": {
+      "types": "./dist/plugin.d.ts",
+      "import": "./dist/plugin.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "scripts": {
+    "build": "tsc",
+    "build:watch": "tsc --watch",
+    "clean": "rm -rf dist",
+    "prepublishOnly": "npm run clean && npm run build",
+    "lint": "eslint src --ext .ts",
+    "typecheck": "tsc --noEmit",
+    "test": "node --experimental-vm-modules node_modules/jest/bin/jest.js"
+  },
+  "keywords": [
+    "opencode",
+    "plugin",
+    "memory",
+    "agentdb",
+    "reflexion",
+    "ai-agents",
+    "reasoning-bank",
+    "learning-memory"
+  ],
+  "author": "",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": ""
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "dependencies": {
+    "agentdb": "^1.6.1"
+  },
+  "peerDependencies": {
+    "@opencode-ai/plugin": "^1.0.0"
+  },
+  "peerDependenciesMeta": {
+    "@opencode-ai/plugin": {
+      "optional": false
+    }
+  },
+  "devDependencies": {
+    "@opencode-ai/plugin": "^1.0.153",
+    "@types/node": "^20.0.0",
+    "typescript": "^5.0.0"
+  }
+}
