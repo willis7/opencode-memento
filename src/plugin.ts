@@ -36,14 +36,20 @@ export function createMementoPlugin(
 
     let currentSessionId: string | null = null;
 
-    try {
-      await client.initialize();
-      console.log("[Memento] AgentDB client initialized");
-    } catch (error) {
-      console.error(
-        "[Memento] Failed to initialize:",
-        error instanceof Error ? error.message : error
-      );
+    const cliPath = client.getCliPath();
+    if (!cliPath) {
+      console.error("[Memento] AgentDB CLI not found - install agentdb package");
+    } else {
+      console.log(`[Memento] CLI: ${cliPath}`);
+      console.log(`[Memento] Database: ${client.getDbPath()}`);
+      try {
+        await client.initialize();
+      } catch (error) {
+        console.error(
+          "[Memento] Failed to initialize:",
+          error instanceof Error ? error.message : error
+        );
+      }
     }
 
     return {
@@ -57,7 +63,6 @@ export function createMementoPlugin(
           if (!client.isInitialized()) {
             try {
               await client.initialize();
-              console.log("[Memento] AgentDB client initialized on session start");
             } catch (error) {
               console.error(
                 "[Memento] Failed to initialize on session start:",

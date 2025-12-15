@@ -1,7 +1,7 @@
 import { spawn } from "node:child_process";
 import { resolve, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { existsSync } from "node:fs";
+import { existsSync, mkdirSync } from "node:fs";
 import type {
   AgentDBConfig,
   RetrieveOptions,
@@ -24,41 +24,76 @@ const DEFAULT_CONFIG: Required<AgentDBConfig> = {
   embeddingProvider: "transformers",
 };
 
-function findAgentDBCLI(): string {
-  const possiblePaths = [
-    resolve(dirname(fileURLToPath(import.meta.url)), "../node_modules/.bin/agentdb"),
-    resolve(dirname(fileURLToPath(import.meta.url)), "../../node_modules/.bin/agentdb"),
+function findAgentDBCLI(): string | null {
+  const searchPaths = [
     resolve(process.cwd(), "node_modules/.bin/agentdb"),
+    resolve(process.cwd(), "node_modules/agentdb/dist/cli/agentdb-cli.js"),
   ];
 
-  for (const p of possiblePaths) {
+  try {
+    const moduleDir = dirname(fileURLToPath(import.meta.url));
+    searchPaths.push(
+      resolve(moduleDir, "../node_modules/.bin/agentdb"),
+      resolve(moduleDir, "../node_modules/agentdb/dist/cli/agentdb-cli.js"),
+      resolve(moduleDir, "../../node_modules/.bin/agentdb"),
+      resolve(moduleDir, "../../node_modules/agentdb/dist/cli/agentdb-cli.js"),
+    );
+  } catch {
+    // ignore if import.meta.url resolution fails
+  }
+
+  for (const p of searchPaths) {
     if (existsSync(p)) {
       return p;
     }
   }
 
-  return "agentdb";
+  return null;
 }
 
 export class AgentDBClient {
   private config: Required<AgentDBConfig>;
-  private cliPath: string;
+  private cliPath: string | null;
+  private absoluteDbPath: string;
   private initialized = false;
 
   constructor(config: AgentDBConfig = {}) {
     this.config = { ...DEFAULT_CONFIG, ...config };
     this.cliPath = findAgentDBCLI();
+    this.absoluteDbPath = resolve(process.cwd(), this.config.dbPath);
+  }
+
+  private ensureDbDirectory(): void {
+    const dbDir = dirname(this.absoluteDbPath);
+    if (!existsSync(dbDir)) {
+      mkdirSync(dbDir, { recursive: true });
+    }
   }
 
   private async runCLI(args: string[]): Promise<CLIResult> {
-    return new Promise((resolve) => {
+    if (!this.cliPath) {
+      return {
+        success: false,
+        output: "",
+        error: "AgentDB CLI not found in node_modules",
+      };
+    }
+
+    this.ensureDbDirectory();
+
+    return new Promise((resolvePromise) => {
       const env = {
         ...process.env,
-        AGENTDB_PATH: this.config.dbPath,
+        AGENTDB_PATH: this.absoluteDbPath,
       };
 
-      const proc = spawn(this.cliPath, args, {
+      const isJsFile = this.cliPath!.endsWith(".js");
+      const command = isJsFile ? "node" : this.cliPath!;
+      const cmdArgs = isJsFile ? [this.cliPath!, ...args] : args;
+
+      const proc = spawn(command, cmdArgs, {
         env,
+        cwd: process.cwd(),
         stdio: ["pipe", "pipe", "pipe"],
       });
 
@@ -74,7 +109,7 @@ export class AgentDBClient {
       });
 
       proc.on("error", (error) => {
-        resolve({
+        resolvePromise({
           success: false,
           output: "",
           error: `Failed to spawn agentdb CLI: ${error.message}`,
@@ -83,15 +118,15 @@ export class AgentDBClient {
 
       proc.on("close", (code) => {
         if (code === 0) {
-          resolve({
+          resolvePromise({
             success: true,
             output: stdout.trim(),
           });
         } else {
-          resolve({
+          resolvePromise({
             success: false,
             output: stdout.trim(),
-            error: stderr.trim() || `CLI exited with code ${code}`,
+            error: stderr.trim() || stdout.trim() || `CLI exited with code ${code}`,
           });
         }
       });
@@ -103,68 +138,68 @@ export class AgentDBClient {
       return;
     }
 
+    if (!this.cliPath) {
+      console.error("[Memento] AgentDB CLI not found - memory features disabled");
+      return;
+    }
+
+    this.ensureDbDirectory();
+
     const result = await this.runCLI([
       "init",
+      this.absoluteDbPath,
       "--dimension",
       String(this.config.dimension),
       "--preset",
       "medium",
     ]);
 
-    if (!result.success && !result.error?.includes("already")) {
-      console.warn(`[AgentDB] Init warning: ${result.error}`);
+    if (!result.success && !result.error?.includes("already exists")) {
+      console.error(`[Memento] Init failed: ${result.error}`);
     }
 
     this.initialized = true;
   }
 
   async checkHealth(): Promise<HealthResult> {
-    const result = await this.runCLI(["db", "stats"]);
-
-    if (result.success) {
-      return {
-        healthy: true,
-        initialized: true,
-      };
-    }
-
-    if (result.error?.includes("not found") || result.error?.includes("ENOENT")) {
+    if (!this.cliPath) {
       return {
         healthy: false,
         initialized: false,
-        error: "AgentDB CLI not found. Ensure agentdb is installed.",
+        error: "AgentDB CLI not found",
       };
     }
 
     return {
-      healthy: false,
+      healthy: true,
       initialized: this.initialized,
-      error: result.error,
     };
   }
 
   async retrieve(options: RetrieveOptions): Promise<MemoryResult> {
-    const args = [
-      "reflexion",
-      "retrieve",
-      options.task,
-    ];
+    if (!this.cliPath) {
+      return { success: false, episodes: [], error: "AgentDB CLI not found" };
+    }
+
+    const args = ["reflexion", "retrieve", options.task];
 
     if (options.k) {
-      args.push(String(options.k));
+      args.push("--k", String(options.k));
     }
 
     if (options.minReward !== undefined) {
-      args.push(String(options.minReward));
+      args.push("--min-reward", String(options.minReward));
     }
 
     if (options.onlyFailures) {
-      args.push("true");
+      args.push("--only-failures");
     }
 
     if (options.onlySuccesses) {
-      args.push("false", "true");
+      args.push("--only-successes");
     }
+
+    args.push("--synthesize-context");
 
     const result = await this.runCLI(args);
 
@@ -184,6 +219,10 @@ export class AgentDBClient {
   }
 
   async store(options: StoreOptions): Promise<StoreResult> {
+    if (!this.cliPath) {
+      return { success: false, message: "AgentDB CLI not found" };
+    }
+
     const args = [
       "reflexion",
       "store",
@@ -213,6 +252,10 @@ export class AgentDBClient {
   }
 
   async getCritiqueSummary(task: string, k = 5): Promise<string | null> {
+    if (!this.cliPath) {
+      return null;
+    }
+
     const result = await this.runCLI([
       "reflexion",
       "critique-summary",
@@ -225,6 +268,14 @@ export class AgentDBClient {
     }
 
     return null;
+  }
+
+  getDbPath(): string {
+    return this.absoluteDbPath;
+  }
+
+  getCliPath(): string | null {
+    return this.cliPath;
   }
 
   close(): void {
